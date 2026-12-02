@@ -6,7 +6,7 @@ applyTo: "**/*.{py,js,jsx}"
 
 Follow these standards for application code and tests. The repository's
 `.github/copilot-instructions.md` and `README.md` remain the source of truth for
-architecture, behavior, supported commands, and existing behavior.
+architecture, supported commands, and existing behavior.
 
 ## Naming
 
