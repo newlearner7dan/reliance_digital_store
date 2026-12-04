@@ -1,0 +1,80 @@
+name: Copilot Code Review
+
+on:
+  create:
+  push:
+    branches:
+      - "**"
+  pull_request_target:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  request-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request Copilot review for the associated pull request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const eventName = context.eventName;
+            const { owner, repo } = context.repo;
+            let pullRequests;
+
+            if (eventName === "pull_request_target") {
+              pullRequests = [context.payload.pull_request];
+            } else {
+              if (eventName === "create" && context.payload.ref_type !== "branch") {
+                core.info("This create event is not for a branch; no review is applicable.");
+                return;
+              }
+
+              const branch = eventName === "create"
+                ? context.payload.ref
+                : context.ref.replace(/^refs\/heads\//, "");
+              const { data } = await github.rest.pulls.list({
+                owner,
+                repo,
+                state: "open",
+                head: `${owner}:${branch}`,
+                per_page: 100,
+              });
+              pullRequests = data;
+            }
+
+            if (pullRequests.length === 0) {
+              core.info("No open pull request is associated with this branch yet; Copilot review requires a pull request.");
+              return;
+            }
+
+            for (const pullRequest of pullRequests) {
+              if (pullRequest.draft) {
+                core.info(`Pull request #${pullRequest.number} is a draft; review will be requested when it is marked ready.`);
+                continue;
+              }
+
+              try {
+                await github.request(
+                  "POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review",
+                  {
+                    owner,
+                    repo,
+                    pull_number: pullRequest.number,
+                  },
+                );
+                core.info(`Requested Copilot code review for pull request #${pullRequest.number}.`);
+              } catch (error) {
+                if (error.status === 409) {
+                  core.info(`A Copilot review is already pending for pull request #${pullRequest.number}.`);
+                  continue;
+                }
+                throw error;
+              }
+            }
