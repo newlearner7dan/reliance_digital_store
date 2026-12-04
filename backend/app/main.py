@@ -1,7 +1,15 @@
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.models import InventorySummary, Product, StockUpdate
+from app.models import (
+    InventorySummary,
+    Product,
+    RagPipelineInfo,
+    RagQueryRequest,
+    RagQueryResponse,
+    StockUpdate,
+)
+from app.services.rag_service import get_pipeline_info, query_catalogue
 from app.services.product_service import (
     get_product,
     list_low_stock_products,
@@ -24,6 +32,19 @@ app.add_middleware(
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+@app.get("/api/rag/info", response_model=RagPipelineInfo)
+def get_rag_pipeline_info():
+    return get_pipeline_info()
+
+
+@app.post("/api/rag/query", response_model=RagQueryResponse)
+def query_rag_pipeline(request: RagQueryRequest):
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(status_code=422, detail="Question must not be blank")
+    return query_catalogue(question, request.top_k)
 
 
 @app.get("/api/products", response_model=list[Product])

@@ -15,7 +15,8 @@ reliance-digital-store-portal/
 │   │   ├── main.py
 │   │   ├── models.py
 │   │   └── services/
-│   │       └── product_service.py
+│   │       ├── product_service.py
+│   │       └── rag_service.py
 │   ├── tests/
 │   │   └── test_products.py
 │   └── requirements.txt
@@ -63,6 +64,32 @@ pytest
 - Identify products needing replenishment, including out-of-stock items
 - View detailed information for individual products
 - View active product count, total units in stock, low-stock count (default threshold 5), and out-of-stock count
+
+## Retrieval-augmented product search
+
+The backend exposes a read-only RAG query over active products in the current
+in-memory catalogue. It refreshes the vector collection from live catalogue
+values before every query, so stock changes are reflected without a separate
+reindex step.
+
+- Vector database: ChromaDB persistent local store, collection `product_catalogue`.
+- Default storage directory: `backend/data/chroma` (override with
+  `RAG_VECTOR_DB_PATH`).
+- Embeddings: `sentence-transformers/all-MiniLM-L6-v2` (384 dimensions), computed
+  locally through Chroma's default ONNX embedding function. The model files may
+  be downloaded on the first query.
+- Answer generation: grounded, extractive catalogue entries with source
+  metadata. No external generative LLM or API key is configured.
+
+Start the backend as above, then:
+
+- `GET http://127.0.0.1:8000/api/rag/info` for vector store and model details.
+- `POST http://127.0.0.1:8000/api/rag/query` with JSON such as
+  `{"question":"Which products are out of stock?","top_k":3}`.
+- Open `http://127.0.0.1:8000/docs` to try the endpoints interactively.
+
+The query response contains a context-grounded `answer` and `sources` with
+product IDs, categories, prices, stock quantities, and similarity scores.
 
 ## Case-study extension
 The development team wants AI-assisted changes to follow consistent repository conventions, project-specific expectations, quality practices, and safe-change boundaries. Use this repository to inspect the existing application and establish a consistent approach before asking the coding assistant to implement a new feature.

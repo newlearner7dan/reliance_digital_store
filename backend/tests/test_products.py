@@ -3,6 +3,7 @@ import pytest
 
 from app.main import app
 from app.services.product_service import get_product
+from app.services import rag_service
 
 client = TestClient(app)
 
@@ -147,3 +148,92 @@ def test_update_product_stock_unavailable_product():
     )
     assert response.status_code == 404
     assert response.json() == {"detail": "Product not found"}
+
+
+class FakeCollection:
+    def __init__(self):
+        self.records = {}
+
+    def upsert(self, ids, documents, metadatas):
+        for product_id, document, metadata in zip(ids, documents, metadatas):
+            self.records[product_id] = (document, metadata)
+
+    def get(self, where, include):
+        return {
+            "ids": [
+                product_id
+                for product_id, (_, metadata) in self.records.items()
+                if metadata["active"] is where["active"]
+            ]
+        }
+
+    def delete(self, ids=None, where=None):
+        selected_ids = ids or [
+            product_id
+            for product_id, (_, metadata) in self.records.items()
+            if where is None or metadata["active"] is where["active"]
+        ]
+        for product_id in selected_ids:
+            self.records.pop(product_id, None)
+
+    def query(self, query_texts, n_results, include):
+        selected = list(self.records.items())[:n_results]
+        return {
+            "documents": [[document for _, (document, _) in selected]],
+            "metadatas": [[metadata for _, (_, metadata) in selected]],
+            "distances": [[0.1 for _ in selected]],
+        }
+
+
+def test_rag_query_returns_catalogue_sources(monkeypatch):
+    collection = FakeCollection()
+    monkeypatch.setattr(rag_service, "_get_collection", lambda: collection)
+
+    response = client.post(
+        "/api/rag/query",
+        json={"question": "Which audio products have low stock?", "top_k": 4},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "Wireless Headphones" in payload["answer"]
+    assert payload["sources"][0]["product_id"] == 101
+    assert payload["sources"][0]["similarity_score"] == 0.9
+    assert len(collection.records) == 4
+
+
+def test_rag_query_refreshes_stock_before_retrieval(monkeypatch):
+    collection = FakeCollection()
+    monkeypatch.setattr(rag_service, "_get_collection", lambda: collection)
+    product = get_product(102)
+    original_stock = product.stock_quantity
+    product.stock_quantity = 19
+    try:
+        response = client.post(
+            "/api/rag/query",
+            json={"question": "Wireless Headphones stock"},
+        )
+    finally:
+        product.stock_quantity = original_stock
+
+    assert response.status_code == 200
+    source = next(
+        item for item in response.json()["sources"] if item["product_id"] == 102
+    )
+    assert source["stock_quantity"] == 19
+
+
+@pytest.mark.parametrize("question", ["", "   "])
+def test_rag_query_rejects_empty_question(question):
+    response = client.post("/api/rag/query", json={"question": question})
+    assert response.status_code == 422
+
+
+def test_rag_pipeline_info_discloses_vector_store_and_embedding_model():
+    response = client.get("/api/rag/info")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["vector_database"].startswith("ChromaDB")
+    assert payload["embedding_model"] == "sentence-transformers/all-MiniLM-L6-v2"
+    assert payload["embedding_dimensions"] == 384
