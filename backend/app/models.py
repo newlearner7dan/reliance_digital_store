@@ -16,3 +16,7 @@ class InventorySummary(BaseModel):
     low_stock_product_count: int
     out_of_stock_product_count: int
     low_stock_threshold: int = Field(ge=0)
+
+
+class StockUpdate(BaseModel):
+    stock_quantity: int = Field(ge=0)

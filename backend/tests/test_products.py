@@ -1,8 +1,24 @@
 from fastapi.testclient import TestClient
+import pytest
 
 from app.main import app
+from app.services.product_service import get_product
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def restore_catalogue_stock():
+    original_stock = {product.id: product.stock_quantity for product in [
+        get_product(101),
+        get_product(102),
+        get_product(103),
+        get_product(104),
+    ]}
+    yield
+    for product_id, stock_quantity in original_stock.items():
+        product = get_product(product_id)
+        product.stock_quantity = stock_quantity
 
 
 def test_health_check():
@@ -96,3 +112,38 @@ def test_inventory_summary_custom_threshold():
 def test_inventory_summary_rejects_negative_threshold():
     response = client.get("/api/inventory/summary?threshold=-1")
     assert response.status_code == 422
+
+
+def test_update_product_stock():
+    response = client.patch(
+        "/api/products/101/stock",
+        json={"stock_quantity": 30},
+    )
+    assert response.status_code == 200
+    assert response.json()["id"] == 101
+    assert response.json()["stock_quantity"] == 30
+
+
+def test_update_product_stock_rejects_negative_quantity():
+    response = client.patch(
+        "/api/products/101/stock",
+        json={"stock_quantity": -1},
+    )
+    assert response.status_code == 422
+
+
+def test_update_product_stock_rejects_float_quantity():
+    response = client.patch(
+        "/api/products/101/stock",
+        json={"stock_quantity": 2.5},
+    )
+    assert response.status_code == 422
+
+
+def test_update_product_stock_unavailable_product():
+    response = client.patch(
+        "/api/products/999/stock",
+        json={"stock_quantity": 10},
+    )
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Product not found"}

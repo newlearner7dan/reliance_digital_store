@@ -1,12 +1,13 @@
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.models import InventorySummary, Product
+from app.models import InventorySummary, Product, StockUpdate
 from app.services.product_service import (
     get_product,
     list_low_stock_products,
     list_products,
     summarize_inventory,
+    update_product_stock,
 )
 
 app = FastAPI(title="Reliance Digital Store Operations API", version="1.0.0")
@@ -38,6 +39,14 @@ def get_low_stock_products(threshold: int = Query(default=5, ge=0), search: str 
 @app.get("/api/inventory/summary", response_model=InventorySummary)
 def get_inventory_summary(threshold: int = Query(default=5, ge=0)):
     return summarize_inventory(threshold)
+
+
+@app.patch("/api/products/{product_id}/stock", response_model=Product)
+def update_product_stock_quantity(product_id: int, stock_update: StockUpdate):
+    product = update_product_stock(product_id, stock_update.stock_quantity)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return product
 
 
 @app.get("/api/products/{product_id}", response_model=Product)

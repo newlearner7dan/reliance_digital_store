@@ -39,3 +39,19 @@ export async function fetchInventorySummary(threshold = LOW_STOCK_THRESHOLD) {
   }
   return response.json();
 }
+
+export async function updateProductStock(productId, stockQuantity) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/products/${encodeURIComponent(productId)}/stock`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stock_quantity: stockQuantity }),
+    },
+  );
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
+    throw new Error(errorData?.detail || "Unable to update stock quantity");
+  }
+  return response.json();
+}
